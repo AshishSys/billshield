@@ -50,23 +50,34 @@ const PATHWAY_LABELS = {
 };
 
 function renderInline(text) {
-  const parts = String(text || "").split(/(\*\*[^*]+\*\*)/g);
-  return parts.map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") ? (
-      <strong key={i} className="font-semibold text-slate-900">
-        {part.slice(2, -2)}
-      </strong>
-    ) : (
-      <React.Fragment key={i}>{part}</React.Fragment>
-    )
-  );
+  const parts = String(text || "").split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={i} className="font-semibold text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={i}
+          className="font-mono text-[11px] bg-slate-100 text-slate-800 px-1 py-0.5 rounded border border-slate-200"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
 }
 
 function FormattedLetter({ markdown }) {
-  // Normalize single-line jammed markdown separators if returned by the model
+  // Normalize standalone separators/headings WITHOUT breaking GFM table rows (`| --- |`)
   const normalized = String(markdown || "")
-    .replace(/\s+---\s+/g, "\n\n---\n\n")
-    .replace(/\s+(#{1,4}\s+)/g, "\n\n$1");
+    .replace(/([^\|\n])[ \t]+---[ \t]+([^\|\n])/g, "$1\n\n---\n\n$2")
+    .replace(/([^\|\n])[ \t]+(#{1,4}[ \t]+)/g, "$1\n\n$2");
   const lines = normalized.split(/\r?\n/);
   const blocks = [];
   let i = 0;
