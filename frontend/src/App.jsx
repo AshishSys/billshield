@@ -49,6 +49,138 @@ const PATHWAY_LABELS = {
   pay_as_billed: "Verify EOB & Pay as Billed",
 };
 
+function renderInline(text) {
+  const parts = String(text || "").split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") ? (
+      <strong key={i} className="font-semibold text-slate-900">
+        {part.slice(2, -2)}
+      </strong>
+    ) : (
+      <React.Fragment key={i}>{part}</React.Fragment>
+    )
+  );
+}
+
+function FormattedLetter({ markdown }) {
+  // Normalize single-line jammed markdown separators if returned by the model
+  const normalized = String(markdown || "")
+    .replace(/\s+---\s+/g, "\n\n---\n\n")
+    .replace(/\s+(#{1,4}\s+)/g, "\n\n$1");
+  const lines = normalized.split(/\r?\n/);
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i].trim();
+    if (!raw) {
+      i++;
+      continue;
+    }
+    if (/^---+$/.test(raw)) {
+      blocks.push(<hr key={`hr-${i}`} className="border-slate-200 my-4" />);
+      i++;
+      continue;
+    }
+    const hm = raw.match(/^(#{1,4})\s+(.*)$/);
+    if (hm) {
+      blocks.push(
+        <h4
+          key={`h-${i}`}
+          className="font-serif text-base font-semibold text-slate-900 mt-4 mb-1.5"
+        >
+          {renderInline(hm[2])}
+        </h4>
+      );
+      i++;
+      continue;
+    }
+    if (raw.startsWith("|") && raw.includes("|", 1)) {
+      const tableLines = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        tableLines.push(lines[i].trim());
+        i++;
+      }
+      const rows = tableLines
+        .filter((l) => !/^\|[\s:|-]+\|$/.test(l))
+        .map((l) =>
+          l
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((c) => c.trim())
+        );
+      if (rows.length > 0) {
+        const [head, ...body] = rows;
+        blocks.push(
+          <div key={`tbl-${i}`} className="overflow-x-auto my-3 rounded-lg border border-slate-200">
+            <table className="w-full text-[11px] border-collapse">
+              <thead className="bg-slate-100 text-slate-700">
+                <tr>
+                  {head.map((c, ci) => (
+                    <th key={ci} className="px-2.5 py-1.5 text-left font-semibold border-b border-slate-200">
+                      {renderInline(c)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {body.map((r, ri) => (
+                  <tr key={ri} className="bg-white">
+                    {r.map((c, ci) => (
+                      <td key={ci} className="px-2.5 py-1.5 text-slate-700 align-top tabular-nums">
+                        {renderInline(c)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+      continue;
+    }
+    if (/^[-*]\s+/.test(raw) || /^\d+\.\s+/.test(raw)) {
+      const items = [];
+      const ordered = /^\d+\.\s+/.test(raw);
+      while (
+        i < lines.length &&
+        (ordered ? /^\d+\.\s+/.test(lines[i].trim()) : /^[-*]\s+/.test(lines[i].trim()))
+      ) {
+        items.push(lines[i].trim().replace(/^([-*]|\d+\.)\s+/, ""));
+        i++;
+      }
+      const Tag = ordered ? "ol" : "ul";
+      blocks.push(
+        <Tag
+          key={`list-${i}`}
+          className={`my-2 space-y-1 pl-5 text-[13px] leading-relaxed text-slate-700 ${
+            ordered ? "list-decimal" : "list-disc"
+          }`}
+        >
+          {items.map((it, ii) => (
+            <li key={ii}>{renderInline(it)}</li>
+          ))}
+        </Tag>
+      );
+      continue;
+    }
+    blocks.push(
+      <p key={`p-${i}`} className="text-[13px] leading-relaxed text-slate-700 my-2 whitespace-pre-wrap">
+        {renderInline(raw)}
+      </p>
+    );
+    i++;
+  }
+
+  return (
+    <div className="rounded-lg border border-slate-200 bg-[#FFFEFC] px-7 py-6 shadow-inner max-h-[600px] overflow-y-auto print:max-h-none print:border-0 print:shadow-none print:px-0">
+      {blocks}
+    </div>
+  );
+}
+
 function ProbBar({ label, probability, confidence }) {
   const barColor =
     probability >= 0.7
@@ -94,6 +226,7 @@ export default function App() {
   const [expandedRow, setExpandedRow] = useState(null);
   const [packetResult, setPacketResult] = useState(null);
   const [editableLetter, setEditableLetter] = useState("");
+  const [letterTab, setLetterTab] = useState("preview");
   const [ttsAudioUrl, setTtsAudioUrl] = useState(null);
   const [copied, setCopied] = useState(false);
 
@@ -196,6 +329,7 @@ export default function App() {
       if (!resp.ok) throw new Error(data.detail || `Draft failed (HTTP ${resp.status})`);
       setPacketResult(data.packet);
       setEditableLetter(data.packet?.letter_markdown || "");
+      setLetterTab("preview");
       setActiveStep(4);
     } catch (e) {
       setErrorMsg(e.message || "Could not generate dispute packet.");
@@ -836,6 +970,28 @@ export default function App() {
                       </h3>
                     </div>
                     <div className="no-print flex items-center gap-2">
+                      <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-slate-50 text-xs">
+                        <button
+                          onClick={() => setLetterTab("preview")}
+                          className={`px-2.5 py-1 rounded font-medium ${
+                            letterTab === "preview"
+                              ? "bg-white text-slate-900 shadow-sm"
+                              : "text-slate-500 hover:text-slate-800"
+                          }`}
+                        >
+                          Preview
+                        </button>
+                        <button
+                          onClick={() => setLetterTab("edit")}
+                          className={`px-2.5 py-1 rounded font-medium ${
+                            letterTab === "edit"
+                              ? "bg-white text-slate-900 shadow-sm"
+                              : "text-slate-500 hover:text-slate-800"
+                          }`}
+                        >
+                          Edit
+                        </button>
+                      </div>
                       <button
                         onClick={handleCopyLetter}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -859,12 +1015,16 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  <textarea
-                    value={editableLetter}
-                    onChange={(e) => setEditableLetter(e.target.value)}
-                    rows={22}
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-xs leading-relaxed font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
-                  />
+                  {letterTab === "preview" ? (
+                    <FormattedLetter markdown={editableLetter} />
+                  ) : (
+                    <textarea
+                      value={editableLetter}
+                      onChange={(e) => setEditableLetter(e.target.value)}
+                      rows={22}
+                      className="w-full rounded-lg border border-slate-200 bg-slate-50/50 p-4 text-xs leading-relaxed font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                    />
+                  )}
                 </div>
 
                 {/* Right Column: Spoken Rehearsal + Checklist */}
