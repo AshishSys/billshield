@@ -80,7 +80,11 @@ LETTER_SCHEMA: dict[str, Any] = {
 
 
 def has_api_key() -> bool:
-    return bool(os.environ.get("GEMINI_API_KEY", "").strip())
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        return False
+    placeholders = {"your_gemini_api_key_here", "replace_me", "changeme"}
+    return key.lower() not in placeholders and not key.lower().startswith("your_")
 
 
 def _client_v1() -> genai.Client:
