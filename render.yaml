@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: billshield
+    runtime: docker
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /api/health
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_REASONING_MODEL
+        value: gemini-helium
+      - key: GEMINI_DECISION_MODEL
+        value: gemini-decision-2
+      - key: GEMINI_TRANSCRIBE_MODEL
+        value: gemini-transcribe-1
+      - key: GEMINI_TTS_MODEL
+        value: gemini-3.8-flash-tts
